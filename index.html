@@ -6,6 +6,7 @@
 <meta name="claude:search" content="Có chế độ dữ liệu thật khi mở từ localhost: nhận sự kiện từ máy chủ và tải xlsx. Công ty Trách nhiệm hữu hạn Dấu ấn Việt Nam; biển tên trước mỗi phòng. Phòng ban 3D mô phỏng năm phòng ban agent chạy song song cùng phòng Giám đốc Trần Thái Châu và Phó Giám đốc Đoàn Thị Bảo Ngọc; bấm vào nhân vật để xem góc nhìn của họ, mỗi phòng xử lý một file: nhân vật, sự kiện, con đường, trận chiến, địa danh; mỗi phòng có tên, bàn làm việc, tủ file và tự họp mỗi 100 dòng: tòa nhà có phòng, cửa, cây xanh; nhân vật làm việc tại bàn, họp bàn tròn, bàn giao tài liệu giữa các phòng.">
 <title>Phòng ban Agent 3D</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>
 :root{--bg:#bfe3f5;--ink:#1d2330;--panel:rgba(255,255,255,.94);--btn:#5b4bd5}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#0f1217;--ink:#e8eaf0;--panel:rgba(28,31,38,.94)}}
@@ -1580,7 +1581,23 @@ function updateScreens(dt) {
 const DP = { files: [], key: '', sheet: '', q: '', off: 0, lim: 100, seq: 0, t: 0, qt: 0 };
 const dpEl = document.getElementById('datap'), byId = id => document.getElementById(id);
 const dpEsc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const dpGet = async u => { const r = await fetch(u); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); };
+// Chế độ mô phỏng (không có máy chủ, ví dụ GitHub Pages): bảng và file Excel được dựng ngay trong trình duyệt.
+const localRows = d => ({ header: ['Số thứ tự', 'Tên ' + d.noun], rows: Array.from({ length: d.total }, (_, i) => [String(i + 1).padStart(3, '0'), itemName(d, i)]) });
+function localApi(u) {
+  if (u.startsWith('/api/files')) return { files: DEPTS.map(d => ({ key: d.key, label: d.name, file: d.file, sheets: [{ name: 'Sheet1', rows: d.total }] })) };
+  const m = u.match(/^\/api\/data\/([^?]+)\?(.*)$/), d = m && DEPTS.find(x => x.key === decodeURIComponent(m[1]));
+  if (!d) throw new Error('không có dữ liệu');
+  const qs = new URLSearchParams(m[2]), q = (qs.get('q') || '').toLowerCase(), off = +qs.get('offset') || 0, lim = +qs.get('limit') || 100;
+  const { header, rows } = localRows(d), hit = q ? rows.filter(r => r.join(' ').toLowerCase().includes(q)) : rows;
+  return { sheet: 'Sheet1', sheets: ['Sheet1'], header, rows: hit.slice(off, off + lim), total: rows.length, filtered: hit.length, offset: off };
+}
+function localExport(keys) {
+  if (typeof XLSX === 'undefined') { dpMsg('Chưa tải được thư viện xuất Excel (cần kết nối mạng).'); return; }
+  const wb = XLSX.utils.book_new();
+  for (const d of DEPTS) if (!keys || keys.includes(d.key)) { const { header, rows } = localRows(d); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([header, ...rows]), d.name.slice(0, 31)); }
+  XLSX.writeFile(wb, keys && keys.length === 1 ? keys[0] + '.xlsx' : 'du_lieu_lich_su.xlsx');
+}
+const dpGet = async u => { if (!LIVE) return localApi(u); const r = await fetch(u); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); };
 const dpMsg = t => { byId('dpMsg').textContent = t || ''; };
 function dpTabs() {
   byId('dpTabs').innerHTML = DP.files.length
@@ -1612,11 +1629,10 @@ async function dpLoad() {
     byId('dpInfo').textContent = `${j.filtered ? j.offset + 1 : 0}–${j.offset + j.rows.length} / ${j.filtered}` + (j.filtered !== j.total ? ` (lọc từ ${j.total})` : '');
     byId('dpPrev').disabled = j.offset <= 0;
     byId('dpNext').disabled = j.offset + j.rows.length >= j.filtered;
-    dpMsg('');
+    dpMsg(LIVE ? '' : 'Dữ liệu mô phỏng. Chạy server.py để có dữ liệu thật.');
   } catch (err) { dpMsg('Không tải được dữ liệu: ' + err.message); }
 }
 async function dataOpen() {
-  if (!LIVE) return;
   dpMsg('Đang tải…');
   try { await dpFiles(); await dpLoad(); } catch (err) { dpMsg('Không nối được máy chủ'); }
 }
@@ -1626,7 +1642,11 @@ function dataRefreshSoon(key) {
   DP.t = setTimeout(async () => { try { await dpFiles(); if (!key || key === DP.key) await dpLoad(); } catch (_) {} }, 1200);
 }
 function closeData() { dpEl.classList.remove('open'); document.querySelector('#dock [data-p=datap]').classList.remove('on'); }
-if (!LIVE) document.querySelector('#dock [data-p=datap]').style.display = 'none';
+if (!LIVE) {   // tải Excel ngay trên trình duyệt thay vì gọi /download
+  byId('dpDl').addEventListener('click', e => { e.preventDefault(); localExport([DP.key]); });
+  byId('dpAll').addEventListener('click', e => { e.preventDefault(); localExport(null); });
+  byId('dpAll').textContent = '⬇ Tải tất cả (.xlsx)';
+}
 byId('dpTabs').onclick = e => { const b = e.target.closest('button[data-k]'); if (!b) return; DP.key = b.dataset.k; DP.sheet = ''; DP.q = ''; DP.off = 0; byId('dpQ').value = ''; dpTabs(); dpLoad(); };
 byId('dpSheet').onchange = e => { DP.sheet = e.target.value; DP.off = 0; dpLoad(); };
 byId('dpQ').oninput = e => { clearTimeout(DP.qt); const v = e.target.value; DP.qt = setTimeout(() => { DP.q = v; DP.off = 0; dpLoad(); }, 300); };
