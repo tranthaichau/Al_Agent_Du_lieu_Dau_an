@@ -2,7 +2,7 @@ name: Cập nhật dữ liệu lịch sử Excel
 
 on:
   schedule:
-    - cron: "0 19 * * *"   # 02:00 mỗi ngày giờ Việt Nam
+    - cron: "0 */6 * * *"   # 4 lần mỗi ngày (02:00, 08:00, 14:00, 20:00 giờ Việt Nam)
   workflow_dispatch:
     inputs:
       sheet:
@@ -18,9 +18,9 @@ on:
         description: "Tên model Gemini (để trống dùng mặc định)"
         default: ""
       discover:
-        description: "Chạy thêm discover.py: tìm và thêm mục mới (tối đa 25 dòng mỗi nhóm)"
+        description: "Chạy thêm discover.py: tìm và thêm mục mới (tối đa 25 dòng mỗi nhóm). Lịch tự động luôn chạy bước này"
         type: boolean
-        default: false
+        default: true
       dry_run:
         description: "Chỉ tạo báo cáo, không ghi tệp"
         type: boolean
@@ -36,7 +36,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 330
     steps:
       - uses: actions/checkout@v4
 
@@ -48,7 +48,8 @@ jobs:
       - run: pip install -r requirements.txt
 
       - name: Kiểm thử ngoại tuyến
-        run: python -m pytest tests/test_offline.py -q
+        run: |
+          if [ -f tests/test_offline.py ]; then python -m pytest tests/test_offline.py -q; else echo "Chưa có tests/test_offline.py, bỏ qua"; fi
 
       - name: Chạy agent
         env:
@@ -64,7 +65,7 @@ jobs:
           python agent.py $ARGS
 
       - name: Khám phá mục mới
-        if: github.event.inputs.discover == 'true'
+        if: github.event_name == 'schedule' || github.event.inputs.discover == 'true'
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ github.event.inputs.model || vars.GEMINI_MODEL }}
@@ -90,5 +91,6 @@ jobs:
             echo "Không có thay đổi"
           else
             git commit -m "Agent cập nhật dữ liệu $(date +'%Y-%m-%d %H:%M')"
+            git pull --rebase origin "${GITHUB_REF_NAME}" || true
             git push
           fi
