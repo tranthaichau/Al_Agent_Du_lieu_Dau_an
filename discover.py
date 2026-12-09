@@ -20,6 +20,7 @@ from pathlib import Path
 import openpyxl
 
 import config
+import findings
 import prompts
 import retriever
 import validator
@@ -349,6 +350,7 @@ def discover_group(client, group: Group, data_dir: Path, limit: int, dry_run: bo
                                             "url": doc.url, "reasons": reasons})
                             continue
                         item["_sheet"] = _sheet_for(group, sheetnames, region)
+                        item["_url"] = doc.url
                         accepted.append(item)
                         known.add(normalize_name(label))
                         entries.append({"status": "added", "name": label, "url": doc.url})
@@ -357,10 +359,14 @@ def discover_group(client, group: Group, data_dir: Path, limit: int, dry_run: bo
     except ServiceError as exc:
         entries.append({"status": "dừng", "name": "-", "reasons": [f"Lỗi dịch vụ: {exc}"]})
 
-    if not dry_run and accepted:
-        backup = backup_file(path)
-        append_rows(path, group, accepted)
-        entries.append({"status": "sao lưu", "name": backup.name, "reasons": []})
+    if not dry_run:
+        if accepted:
+            backup = backup_file(path)
+            append_rows(path, group, accepted)
+            entries.append({"status": "sao lưu", "name": backup.name, "reasons": []})
+        # Sổ quản trị riêng (private/phat_hien.xlsx): mọi mục đã ghi, kèm nguồn và đoạn trích, cùng các mục bị loại
+        findings.record_new_rows(group.name, [(f.key, f.header) for f in group.fields], accepted)
+        findings.record_rejected(group.name, [e for e in entries if e["status"] == "bị loại"])
     return entries
 
 

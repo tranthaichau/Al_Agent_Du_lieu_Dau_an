@@ -16,7 +16,7 @@ class ValidationResult:
 _ABBR_RE = [re.compile(p) for p in config.ABBREVIATIONS]
 _DASH_RE = re.compile("[\u2013\u2014]")  # en dash, em dash
 _PLACEHOLDER_RE = re.compile(
-    r"(đang cập nhật|\bN/A\b|\bTBD\b|\?\?\?|^#|\*\*|`|^\s*[-*]\s)",
+    r"(đang cập nhật|\bN/A\b|\bTBD\b|\?\?\?|^#|\*\*|`|^\s*[-*]\s|^[=@])",  # ^[=@]: chặn công thức Excel
     re.IGNORECASE | re.MULTILINE,
 )
 
